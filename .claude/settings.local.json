@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(rtk ls *)",
+      "Bash(rtk proxy *)",
+      "Bash(export PATH=\"$HOME/.local/go/bin:$HOME/go/bin:$PATH\")",
+      "Bash(export GOPATH=\"$HOME/go\")",
+      "Bash(go install *)",
+      "Bash(~/go/bin/dlv version *)"
+    ]
+  }
+}
