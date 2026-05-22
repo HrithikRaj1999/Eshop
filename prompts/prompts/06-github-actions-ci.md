@@ -6,12 +6,12 @@ Read AGENTS.md first and follow strictly.
 Continuous integration on pull requests + continuous deploy on main.
 
 ## Sub-Feature / Component
-Two workflows: `ci.yml` (lint + test on every PR + push), `deploy.yml` (flyctl deploy per service on main).
+Two workflows: `ci.yml` (lint + test on every PR + push), `deploy.yml` (build + push per-service images to GHCR on main, then refresh the affected fleet boxes).
 
 ## Pre-requisites
 - Completed: 01, 02
 - GitHub repo created.
-- Secrets stored in repo settings: `FLY_API_TOKEN`, `SUPABASE_DB_URL` (for migration check), `PULUMI_ACCESS_TOKEN`.
+- Secrets stored in repo settings: `GHCR_TOKEN` (or `GITHUB_TOKEN` with `packages:write`), `SUPABASE_DB_URL` (for migration check), `SSH_DEPLOY_KEY` + `GATEWAY_HOST` (to refresh boxes), `HCLOUD_TOKEN` (optional, for fleet ops).
 
 ## Implementation Steps
 1. `.github/workflows/ci.yml`:
@@ -22,7 +22,8 @@ Two workflows: `ci.yml` (lint + test on every PR + push), `deploy.yml` (flyctl d
 2. `.github/workflows/deploy.yml`:
    - Trigger: `push` to `main`.
    - Detect changed paths (`dorny/paths-filter@v3`).
-   - Job per changed service: `flyctl deploy -a eshop-<svc> --remote-only`.
+   - Job per changed service: `docker build` + push `ghcr.io/<org>/eshop/<svc>:latest` (and `:${{ github.sha }}`).
+   - Refresh: SSH to the affected box (via `GATEWAY_HOST` jump host) and `docker pull && docker restart <svc>` — or re-run cloud-init.
    - Frontend changes: build + `wrangler pages deploy`.
    - Skip if no relevant changes.
 3. Add status badges to root README.
@@ -40,5 +41,6 @@ Two workflows: `ci.yml` (lint + test on every PR + push), `deploy.yml` (flyctl d
 ## Done When
 - [ ] CI runs on PR open.
 - [ ] CI passes on a clean branch.
-- [ ] Deploy only triggers for changed services.
+- [ ] Deploy builds + pushes images only for changed services, then refreshes their boxes.
 - [ ] Secrets never logged in CI output.
+- [ ] No `flyctl` / `pulumi` references remain.

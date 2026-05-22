@@ -10,12 +10,12 @@ Root scaffolding: directory tree, top-level config files, Makefile, README.
 
 ## Pre-requisites
 - None (this is the first prompt).
-- `git`, `go 1.22+`, `node 20+`, `pnpm`, `docker`, `flyctl`, `pulumi` CLIs installed.
+- `git`, `go 1.22+`, `node 20+`, `pnpm`, `docker`, `terraform` (≥1.6), `hcloud` CLI installed.
 
 ## Implementation Steps
 1. Create top-level directories: `infra/`, `pkg/`, `services/`, `frontend/`, `prompts/`, `.github/workflows/`.
 2. Add `go.work` at root for Go workspace (services + pkg).
-3. Add `pnpm-workspace.yaml` for frontend + infra/pulumi.
+3. Add `pnpm-workspace.yaml` for the frontend.
 4. Write root `Makefile` with targets: `dev` (docker-compose up), `lint`, `test`, `build`, `deploy-<svc>`, `migrate-<svc>`, `clean`.
 5. Write `.gitignore` covering: `*.env.local`, `node_modules/`, `dist/`, `*.log`, `.DS_Store`, `.idea/`, `coverage/`, `*.tsbuildinfo`, `__pycache__/`, `tmp/`.
 6. Write `.editorconfig`: 2 spaces for ts/tsx/json/yaml/md, tabs for go.

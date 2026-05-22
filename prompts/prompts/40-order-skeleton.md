@@ -19,12 +19,11 @@ Service entry, Postgres + Redis (for idempotency) + RabbitMQ + Razorpay clients,
    - Mount middleware + health endpoints.
    - Boot outbox publisher.
 3. Add HTTP clients for Inventory + Cart (internal calls via gateway-skip — direct service URL).
-4. `fly.toml` — consider always-on if budget allows (hot path); start scale-to-zero.
+4. Deploy: image to GHCR, run on the `order` box (`10.0.1.14`) via cloud-init. Always-on while the fleet is up. No `fly.toml`.
 
 ## Files to Create / Modify
 - `services/order/cmd/main.go`
 - `services/order/Dockerfile`
-- `services/order/fly.toml`
 - `services/order/go.mod`
 - `services/order/internal/{handler,service,repository,model,client,worker}/.gitkeep`
 - `services/order/migrations/.gitkeep`

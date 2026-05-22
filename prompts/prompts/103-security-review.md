@@ -25,7 +25,7 @@ Run `security-reviewer` agent + manual checklist + secret-scanner; remediate fin
    - [ ] No SQL string concatenation (pgx parameterised everywhere).
    - [ ] No PII in logs (check zerolog usage; redact email/phone in log fields).
    - [ ] R2 buckets not publicly listable.
-   - [ ] Fly.io secrets set (not in source).
+   - [ ] Secrets in per-box `/opt/eshop/.env` (not in source, cloud-init, or tfvars).
 4. Remediate each finding; commit fixes referencing this prompt + the finding.
 5. Re-run reviewer until clean.
 

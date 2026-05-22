@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+${common_setup}
+
+# --- single Go service: ${service_name} ---
+# Host networking: box is single-purpose, service binds its port directly.
+# Dependencies are reached by private IP injected at provision time.
+cat >> /opt/eshop/.env <<'EOF'
+SERVICE_NAME=${service_name}
+PORT=${service_port}
+REDIS_ADDR=${redis_addr}
+RABBITMQ_URL=${rabbitmq_addr}
+ELASTICSEARCH_URL=${es_addr}
+EOF
+
+docker run -d --name ${service_name} \
+  --restart unless-stopped \
+  --network host \
+  --env-file /opt/eshop/.env \
+  ${image_ref}

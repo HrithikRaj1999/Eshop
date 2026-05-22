@@ -12,7 +12,7 @@ Saved searches, visualisations, dashboard JSON committed to repo for import.
 - Completed: 63
 
 ## Implementation Steps
-1. In Kibana (`http://localhost:5601` dev or Elastic Cloud prod):
+1. In Kibana (`http://localhost:5601` dev, or the `search` box via SSH tunnel in prod):
    - Create index pattern `audit-*`.
    - Build saved searches:
      - All admin actions (last 24h).

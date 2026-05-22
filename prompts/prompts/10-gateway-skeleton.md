@@ -22,13 +22,12 @@ Service entry, chi router, health/readiness/metrics endpoints, graceful shutdown
    - Listen on `:8080`.
    - Trap SIGINT/SIGTERM → `server.Shutdown(ctx)` with 10s timeout.
 3. `Dockerfile` multi-stage Alpine.
-4. `fly.toml` placeholder (filled in 15).
+4. Deploy wiring lives in cloud-init (`edge.sh.tftpl`); filled in prompt 15. No `fly.toml`.
 5. `services/gateway/go.mod` + add to `go.work`.
 
 ## Files to Create / Modify
 - `services/gateway/cmd/main.go`
 - `services/gateway/Dockerfile`
-- `services/gateway/fly.toml`
 - `services/gateway/go.mod`
 - `go.work`
 

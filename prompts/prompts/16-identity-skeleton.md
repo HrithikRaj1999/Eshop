@@ -21,14 +21,13 @@ Service entry, chi router, middleware, health/readiness, Supabase client (servic
    - Mount middleware: RequestID, Tracer, Logger, Recover, Metrics.
    - Read `X-User-ID`, `X-User-Role` headers (injected by gateway) into ctx — no JWT verify here (already done at gateway).
 3. Create empty `internal/handler/`, `internal/service/`, `internal/repository/`, `internal/model/`, `migrations/`.
-4. Dockerfile + `fly.toml` (scale-to-zero: `min_machines_running = 0`).
+4. Dockerfile. Deploy: image to GHCR, run on the `identity` box (`10.0.1.11`) via cloud-init. No `fly.toml`.
 
 ## Files to Create / Modify
 - `services/identity/cmd/main.go`
 - `services/identity/internal/{handler,service,repository,model}/.gitkeep`
 - `services/identity/migrations/.gitkeep`
 - `services/identity/Dockerfile`
-- `services/identity/fly.toml`
 - `services/identity/go.mod`
 - `go.work` (add)
 

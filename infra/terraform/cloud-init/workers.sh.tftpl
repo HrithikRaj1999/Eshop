@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+${common_setup}
+
+# --- workers box: notification + audit daemons (no inbound HTTP port) ---
+# Both are RabbitMQ consumers. Audit also writes to Elasticsearch.
+cat >> /opt/eshop/.env <<'EOF'
+REDIS_ADDR=${redis_addr}
+RABBITMQ_URL=${rabbitmq_addr}
+ELASTICSEARCH_URL=${es_addr}
+EOF
+
+docker run -d --name notification \
+  --restart unless-stopped \
+  --env-file /opt/eshop/.env \
+  ${ghcr_image_prefix}/notification:${image_tag}
+
+docker run -d --name audit \
+  --restart unless-stopped \
+  --env-file /opt/eshop/.env \
+  ${ghcr_image_prefix}/audit:${image_tag}

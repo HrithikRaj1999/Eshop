@@ -18,13 +18,12 @@ Service entry, Redis client only (no Postgres connection), chi router, health en
    - Init Redis client only.
    - Mount middleware + health endpoints.
    - `/readyz` checks Redis PING.
-3. `fly.toml` scale-to-zero.
+3. Deploy: image to GHCR, run on the `cart` box (`10.0.1.13`) via cloud-init. No `fly.toml`.
 4. Add to `go.work`.
 
 ## Files to Create / Modify
 - `services/cart/cmd/main.go`
 - `services/cart/Dockerfile`
-- `services/cart/fly.toml`
 - `services/cart/go.mod`
 
 ## Testing

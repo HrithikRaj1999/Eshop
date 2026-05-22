@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+${common_setup}
+
+# --- search box: Elasticsearch 8.x + Kibana ---
+# Single-node, security disabled (private network only, never public).
+# 1GB JVM heap keeps it inside the cax21 box; vm.max_map_count required by ES.
+sysctl -w vm.max_map_count=262144
+echo "vm.max_map_count=262144" > /etc/sysctl.d/99-elasticsearch.conf
+
+docker network create eshop-search || true
+
+docker run -d --name elasticsearch \
+  --restart unless-stopped \
+  --network eshop-search \
+  -p 9200:9200 \
+  -e "discovery.type=single-node" \
+  -e "xpack.security.enabled=false" \
+  -e "ES_JAVA_OPTS=-Xms1g -Xmx1g" \
+  docker.elastic.co/elasticsearch/elasticsearch:8.13.4
+
+docker run -d --name kibana \
+  --restart unless-stopped \
+  --network eshop-search \
+  -p 5601:5601 \
+  -e "ELASTICSEARCH_HOSTS=http://elasticsearch:9200" \
+  docker.elastic.co/kibana/kibana:8.13.4

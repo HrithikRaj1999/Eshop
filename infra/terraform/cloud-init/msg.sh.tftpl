@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+${common_setup}
+
+# --- msgcache box: Redis + RabbitMQ ---
+# Both bind on the private IP so peer boxes connect over the internal network.
+# (Host networking; the public firewall blocks all inbound regardless.)
+
+docker run -d --name redis \
+  --restart unless-stopped \
+  --network host \
+  redis:7-alpine \
+  redis-server --save 60 1 --maxmemory 512mb --maxmemory-policy allkeys-lru
+
+docker run -d --name rabbitmq \
+  --restart unless-stopped \
+  --network host \
+  rabbitmq:3-management-alpine

@@ -9,8 +9,8 @@ Products indexed in Elasticsearch for search.
 ES index mapping; dual-write pattern (Postgres + ES) with retry queue on ES failure; backfill command.
 
 ## Pre-requisites
-- Completed: 23, 29 (self-hosted ES on Fly)
-- Self-hosted Elasticsearch running on Fly (`eshop-es.internal:9200`) or local ES from docker-compose.
+- Completed: 23, 29 (self-hosted ES on the `search` box)
+- Elasticsearch reachable at `ELASTICSEARCH_URL` (`http://10.0.1.19:9200` on the fleet, or local ES from docker-compose).
 
 ## Implementation Steps
 1. `internal/search/mapping.go`:

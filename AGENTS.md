@@ -6,9 +6,15 @@
 
 ## 1. Project Context
 
-Eshop is a multi-vendor ecommerce platform built as 9 Go microservices on Fly.io + a React 19 SPA on Cloudflare Pages, fronted by Cloudflare's edge (DDoS + WAF + CDN). State lives in Supabase (Postgres + Auth + RLS + Realtime), Upstash Redis (cache + cart + rate-limit), Elastic Cloud (search + audit log search), CloudAMQP RabbitMQ (events), and Cloudflare R2 (images).
+Eshop is a multi-vendor ecommerce platform built as 9 Go microservices deployed as a **10-box ephemeral multi-host fleet on Hetzner Cloud** (one VPS per service, provisioned by Terraform, on a private network, fronted by a single Cloudflare Tunnel) + a React 19 SPA on Cloudflare Pages, fronted by Cloudflare's edge (DDoS + WAF + CDN). Primary DB + Auth lives in Supabase (Postgres + Auth + RLS + Realtime); Redis (cache + cart + rate-limit) and RabbitMQ (events) run on the `msgcache` box, Elasticsearch + Kibana (search + audit log search) on the `search` box. Images live in Cloudflare R2.
 
-Full architecture, cost model, and decisions log: see [`../implementation_plan.md`](../implementation_plan.md). **Do not propose stack changes** — the stack is locked.
+The fleet is **ephemeral**: `make up` / `make down` in [`../infra/terraform/`](../infra/terraform/) create and destroy it per session (~$2–3/mo). This is a **learning** deployment optimized for multi-host ops + Terraform, **not HA** — one instance per service. For local dev, all services run together via `infra/docker-compose.yml` on one machine.
+
+Full architecture, cost model, and decisions log: see [`../implementation_plan.md`](../implementation_plan.md) and [`../doc/architechture.md`](../doc/architechture.md). **Do not propose stack changes** — the stack is locked (see §2 for the documented amendments).
+
+> **Stack Amendments:**
+> - **(2026-05-21)** Original stack used Fly.io + Upstash Redis + Elastic Cloud + CloudAMQP. Dropped — Fly per-machine billing + scale-to-zero hazards (broken event consumers, Razorpay webhook cold starts).
+> - **(2026-05-21, current)** Moved from a single 4GB VPS (Docker Compose + Caddy) to a **10-box ephemeral Hetzner fleet via Terraform**, one service per box, Cloudflare Tunnel for ingress. Reason: explicit goal is learning multi-host deploy + networking + Terraform; ephemeral hourly billing keeps it ~$2–3/mo. Approved change, not drift — §17 applies to the *amended* stack below.
 
 ---
 
@@ -44,11 +50,15 @@ Full architecture, cost model, and decisions log: see [`../implementation_plan.m
 | Razorpay | `razorpay-checkout.js` | Browser SDK |
 
 ### Infrastructure
-- Containers: Docker multi-stage Alpine
-- Orchestration: Fly.io (`fly.toml` per service)
-- IaC: Pulumi (TypeScript) for managed services
-- CI/CD: GitHub Actions
-- Secrets: `flyctl secrets set` per service; `.env.local` (gitignored) in dev
+- Containers: Docker multi-stage Alpine. Service images pushed to GHCR (`ghcr.io/<org>/eshop/<svc>`).
+- Provisioning: **Terraform** (`hetznercloud/hcloud` provider) in [`infra/terraform/`](infra/terraform/). Topology = a `services` map fanned out with `for_each` (10 boxes). `make up` / `make down`.
+- Deploy model: **multi-host** — one Go service per Hetzner VPS, started by cloud-init (`infra/terraform/cloud-init/*.sh.tftpl`). Stateful boxes: `msgcache` (Redis + RabbitMQ), `search` (Elasticsearch 8.x 1GB heap + Kibana).
+- Local dev: **Docker Compose** (`infra/docker-compose.yml`) runs all services + Redis + RabbitMQ + ES + Kibana + Mailhog on one machine. NEVER `kubectl`/k8s — out of scope.
+- Ingress / TLS: **Cloudflare Tunnel** (`cloudflared` on the gateway box, outbound — no public ports). NEVER Caddy/nginx/Traefik. Admin UIs (RabbitMQ, Kibana) reached via SSH tunnel through the gateway, never exposed.
+- Networking: Hetzner private network `10.0.1.0/24`, static per-service IPs injected via cloud-init env. Firewall: default-deny inbound, SSH from `admin_ip_cidr` only.
+- Email in dev: Mailhog (prod uses Resend).
+- CI/CD: GitHub Actions (build + push images on `main`; deploy = recreate/refresh fleet or scp images).
+- Secrets: delivered out-of-band to `/opt/eshop/.env` per box (never in Terraform/tfvars/cloud-init); `.env.local` (gitignored) in dev. DB role passwords set out-of-band, never in committed migrations (§10). `TF_VAR_hcloud_token` via env only.
 
 ---
 
@@ -70,8 +80,7 @@ services/<svc>/
 │   ├── model/                  # DTOs, domain types
 │   └── consumer/               # RabbitMQ consumers (if applicable)
 ├── migrations/                 # NNN_name.up.sql + NNN_name.down.sql
-├── Dockerfile                  # multi-stage Alpine
-└── fly.toml                    # Fly.io config
+└── Dockerfile                  # multi-stage Alpine; service added to root docker-compose.yml
 ```
 
 ---
@@ -132,7 +141,7 @@ Service-role key bypasses RLS — only backend services use it, never the fronte
 Every Go service exposes:
 
 - `GET /healthz` → 200 if process is alive.
-- `GET /readyz` → 200 if DB + Redis + RabbitMQ reachable, 503 otherwise. Used for Fly.io readiness checks.
+- `GET /readyz` → 200 if DB + Redis + RabbitMQ reachable, 503 otherwise. Used for load balancer/proxy health checks.
 - `GET /metrics` → Prometheus metrics (chi middleware).
 - **Graceful shutdown:** `signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)`; on signal, stop accepting requests, drain in-flight, close DB/Redis/RabbitMQ.
 - **Structured request log per request.** Method, path, status, latency_ms, request_id, user_id (if authed), trace_id.
@@ -152,7 +161,7 @@ Every Go service exposes:
 ## 10. Secrets
 
 - **Never in code, never in commits.** All secrets via env vars.
-- Production: `flyctl secrets set KEY=value -a <app>`.
+- Production: per-box `/opt/eshop/.env`, delivered out-of-band (scp or secrets agent) after Terraform provisions the fleet — never baked into cloud-init or tfvars.
 - Local dev: `.env.local` (gitignored). A `.env.example` is committed with placeholder keys.
 - Service-role keys (Supabase, Resend, Razorpay) live only in backend service env. Anon/public keys may be in frontend env (`VITE_*` prefix).
 - Validate required secrets at startup; fail fast if missing.

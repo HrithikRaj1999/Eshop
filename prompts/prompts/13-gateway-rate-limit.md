@@ -6,13 +6,13 @@ Read AGENTS.md first and follow strictly.
 Two-layer rate limiting: per-IP at Cloudflare edge (declarative, no Redis cost) + per-user at gateway via Redis sliding window.
 
 ## Architecture Decision
-- **Per-IP rate limit**: enforced at **Cloudflare edge** via WAF rate-limit rules (10K free rules/day). Requests blocked before they reach Fly.io — zero Redis quota consumed by IP-level limiting.
-- **Per-user rate limit**: enforced at the **Gateway** via Redis sliding window on authenticated requests only. Much lower volume, preserves Upstash quota.
+- **Per-IP rate limit**: enforced at **Cloudflare edge** via WAF rate-limit rules (10K free rules/day). Requests blocked before they reach the fleet — zero Redis quota consumed by IP-level limiting.
+- **Per-user rate limit**: enforced at the **Gateway** via Redis sliding window on authenticated requests only. Much lower volume.
 
 This split cuts Redis traffic ~90% compared to IP+user both in Redis.
 
 ## Sub-Feature / Component
-Cloudflare WAF rate-limit rule (via Pulumi, prompt 04) + Gateway Redis per-user sliding window.
+Cloudflare WAF rate-limit rule (configured in prompt 04) + Gateway Redis per-user sliding window.
 
 ## Pre-requisites
 - Completed: 12
@@ -21,8 +21,8 @@ Cloudflare WAF rate-limit rule (via Pulumi, prompt 04) + Gateway Redis per-user 
 
 ## Implementation Steps
 
-### A. Cloudflare Edge IP Rate Limit (declarative — Pulumi)
-1. In `infra/pulumi/index.ts`, add Cloudflare rate-limit rule on `/api/*`:
+### A. Cloudflare Edge IP Rate Limit (declarative)
+1. Configure the Cloudflare rate-limit rule on `/api/*` (dashboard or `cloudflare` Terraform provider, prompt 04):
    - 1000 requests per 1 minute per IP.
    - Action: block with 429 response.
    - Bypass for `/healthz`, `/readyz`, `/metrics`.
@@ -47,7 +47,7 @@ Cloudflare WAF rate-limit rule (via Pulumi, prompt 04) + Gateway Redis per-user 
 - `pkg/ratelimit/sliding_test.go`
 - `services/gateway/internal/middleware/ratelimit.go`
 - `services/gateway/cmd/main.go` (wire up)
-- `infra/pulumi/index.ts` (Cloudflare rate-limit rule)
+- Cloudflare rate-limit rule (dashboard or `cloudflare` Terraform provider — prompt 04)
 
 ## Testing
 - **Unit**:
@@ -60,7 +60,7 @@ Cloudflare WAF rate-limit rule (via Pulumi, prompt 04) + Gateway Redis per-user 
   - Verify Cloudflare rate-limit rule active in Cloudflare dashboard → WAF → Rate limiting.
 
 ## Done When
-- [ ] Cloudflare edge rate-limit rule created via Pulumi (IP-level, 1000/min).
+- [ ] Cloudflare edge rate-limit rule created (IP-level, 1000/min).
 - [ ] Per-user Redis sliding window enforced at gateway (100/min).
 - [ ] Correct `Retry-After` header on 429 responses.
 - [ ] No spurious blocks during normal usage.

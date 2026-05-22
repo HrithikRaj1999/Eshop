@@ -30,7 +30,7 @@ Guaranteed event delivery — events publish to RabbitMQ only after DB commit su
 ## Testing
 - **Unit**: enqueue inside tx fails → row not persisted; outside tx fails by linter.
 - **Integration**: stop RabbitMQ → enqueue 5 events → bring up RabbitMQ → all 5 publish within 30s.
-- **Manual**: `flyctl machines stop` for broker → enqueue via checkout → restart → events arrive.
+- **Manual**: `docker stop rabbitmq` on the msgcache box → enqueue via checkout → `docker start rabbitmq` → events arrive.
 
 ## Done When
 - [ ] Outbox row + DB write atomic.

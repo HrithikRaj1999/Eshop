@@ -33,7 +33,7 @@ k6 scripts exercising critical paths (search, product detail, add-to-cart, check
    }
    ```
 2. Scenarios: browse, product-detail, full-checkout (with seeded test data).
-3. Run against staging Fly.io environment first.
+3. Run against a freshly `make up` fleet (or local docker-compose) first — destroy after.
 4. Collect output JSON; upload to Grafana k6 Cloud for visual report (free tier).
 
 ## Files to Create / Modify

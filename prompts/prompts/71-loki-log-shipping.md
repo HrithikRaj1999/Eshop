@@ -6,7 +6,7 @@ Read AGENTS.md first and follow strictly.
 Structured JSON logs from every service shipped to Grafana Loki.
 
 ## Sub-Feature / Component
-Promtail (or Grafana Agent) as Fly.io sidecar, OR direct HTTP push to Loki from zerolog hook.
+Direct HTTP push to Loki from a zerolog hook (preferred), OR a Grafana Agent container per box.
 
 ## Pre-requisites
 - Completed: 70
@@ -16,7 +16,7 @@ Promtail (or Grafana Agent) as Fly.io sidecar, OR direct HTTP push to Loki from 
 1. Option A (Recommended): direct push via zerolog hook.
    - `pkg/obs/loki.go`: writer that batches log lines + pushes to Loki `/loki/api/v1/push` with `service`, `level`, `env` labels.
    - Replace zerolog `Writer` with multi-writer (stdout + Loki).
-2. Option B: Promtail sidecar — adds VM cost.
+2. Option B: Grafana Agent container per box — more moving parts.
 3. Labels: `service=<name>`, `env=<dev|prod>`, `level=<info|warn|error>`.
 4. Keep label cardinality low (no `request_id` as label — keep in body).
 5. Buffer + retry on transient failure.
@@ -34,4 +34,4 @@ Promtail (or Grafana Agent) as Fly.io sidecar, OR direct HTTP push to Loki from 
 - [ ] Logs ship within 5s.
 - [ ] Labels stable + low-cardinality.
 - [ ] Loki push failure does not crash service (retry buffer).
-- [ ] Stdout logs still readable via `flyctl logs`.
+- [ ] Stdout logs still readable via `docker logs <svc>` on the box.

@@ -18,13 +18,12 @@ Service entry, chi router, middleware, health/readiness, Postgres + Redis + Elas
    - Init pgxpool, redis client, ES client (`olivere/elastic/v7` or `elastic/go-elasticsearch/v8`), R2 (S3-compatible, `aws-sdk-go-v2` with custom endpoint).
    - Mount middleware + health endpoints.
    - Boot outbox publisher (reuse `pkg/events`).
-3. `fly.toml` with scale-to-zero (`min_machines_running=0`, autostart=true).
+3. Deploy: image to GHCR, run on the `catalog` box (`10.0.1.12`) via cloud-init. No `fly.toml`.
 4. Add to `go.work`.
 
 ## Files to Create / Modify
 - `services/catalog/cmd/main.go`
 - `services/catalog/Dockerfile`
-- `services/catalog/fly.toml`
 - `services/catalog/go.mod`
 - `services/catalog/internal/{handler,service,repository,model}/.gitkeep`
 - `services/catalog/migrations/.gitkeep`
@@ -37,4 +36,4 @@ Service entry, chi router, middleware, health/readiness, Postgres + Redis + Elas
 - [ ] Service compiles + boots.
 - [ ] All clients initialised.
 - [ ] `/readyz` reflects all dependencies.
-- [ ] Scale-to-zero verified by `flyctl status` after deploy.
+- [ ] Container runs on the `catalog` box after `make up` (`docker ps` over SSH).

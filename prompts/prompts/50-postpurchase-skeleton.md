@@ -14,13 +14,12 @@ Service entry, Postgres + Razorpay (for refund API) + RabbitMQ clients, chi rout
 ## Implementation Steps
 1. Scaffold `services/postpurchase/`.
 2. `cmd/main.go` — pool, RMQ publisher, Razorpay client, outbox worker.
-3. `fly.toml` scale-to-zero.
+3. Deploy: image to GHCR, run on the `postpurchase` box (`10.0.1.16`) via cloud-init. No `fly.toml`.
 4. Add to `go.work`.
 
 ## Files to Create / Modify
 - `services/postpurchase/cmd/main.go`
 - `services/postpurchase/Dockerfile`
-- `services/postpurchase/fly.toml`
 - `services/postpurchase/go.mod`
 - `services/postpurchase/internal/{handler,service,repository,model}/.gitkeep`
 - `services/postpurchase/migrations/.gitkeep`

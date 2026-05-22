@@ -14,11 +14,11 @@ Toxic test: place an order, kill RabbitMQ, observe outbox accumulates, restart b
 ## Implementation Steps
 1. Script `tests/chaos/rmq-kill.sh`:
    - Start checkout flow (script signs in, adds items, posts checkout).
-   - Mid-flow: `flyctl machines stop <rabbitmq-id>` (or `docker stop` for local).
+   - Mid-flow: `ssh -J root@<gateway-ip> root@10.0.1.18 'docker stop rabbitmq'` (or `docker stop rabbitmq` for local).
    - Observe Order Service logs continue without crash.
    - Observe `outbox` table grows.
    - Wait 30s.
-   - `flyctl machines start <rabbitmq-id>` → broker resumes.
+   - `ssh -J root@<gateway-ip> root@10.0.1.18 'docker start rabbitmq'` → broker resumes.
    - Observe outbox publisher drains all rows within 60s.
    - Observe Notification + Audit catch up.
 2. Asserts via SQL: `SELECT count(*) FROM outbox WHERE published_at IS NULL` → 0 after 90s.

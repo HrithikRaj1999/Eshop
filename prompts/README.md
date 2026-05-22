@@ -27,7 +27,7 @@ prompts/
 | [01](./prompts/01-monorepo-init.md) | Monorepo init |
 | [02](./prompts/02-shared-pkg-skeleton.md) | Shared pkg/ skeleton |
 | [03](./prompts/03-docker-compose-dev.md) | Docker Compose dev stack |
-| [04](./prompts/04-pulumi-managed-services.md) | Pulumi managed-services IaC |
+| [04](./prompts/04-terraform-fleet.md) | Terraform Hetzner fleet + Cloudflare config |
 | [05](./prompts/05-observability-init.md) | Observability init |
 | [06](./prompts/06-github-actions-ci.md) | GitHub Actions CI/CD |
 
@@ -39,7 +39,7 @@ prompts/
 | [12](./prompts/12-gateway-supabase-jwt.md) | Gateway Supabase JWT |
 | [13](./prompts/13-gateway-rate-limit.md) | Gateway rate limiting |
 | [14](./prompts/14-gateway-routing.md) | Gateway reverse-proxy routing |
-| [15](./prompts/15-gateway-fly-deploy.md) | Gateway Fly.io deploy |
+| [15](./prompts/15-gateway-deploy.md) | Gateway deploy (Hetzner + Cloudflare Tunnel) |
 | [16](./prompts/16-identity-skeleton.md) | Identity service skeleton |
 | [17](./prompts/17-identity-profile-schema.md) | Identity profile schema + RLS |
 | [18](./prompts/18-identity-profile-endpoints.md) | Identity profile endpoints |
@@ -57,7 +57,7 @@ prompts/
 | [26](./prompts/26-catalog-redis-cache.md) | Catalog Redis cache |
 | [27](./prompts/27-catalog-public-search.md) | Catalog public search |
 | [28](./prompts/28-catalog-admin-moderation.md) | Catalog admin moderation |
-| [29](./prompts/29-self-host-elasticsearch.md) | Self-host Elasticsearch on Fly.io |
+| [29](./prompts/29-self-host-elasticsearch.md) | Self-host Elasticsearch on the search box |
 
 ### Phase 3 — Cart + Inventory
 | # | Title |

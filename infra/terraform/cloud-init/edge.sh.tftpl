@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+${common_setup}
+
+# --- gateway box: Go gateway + cloudflared tunnel (only public-facing node) ---
+# cloudflared dials OUT to Cloudflare; nothing dials in. Public traffic enters
+# via the tunnel, not an open port. CLOUDFLARE_TUNNEL_TOKEN must be present in
+# /opt/eshop/.env (delivered out-of-band) for the tunnel to come up.
+cat >> /opt/eshop/.env <<'EOF'
+SERVICE_NAME=${service_name}
+PORT=${service_port}
+REDIS_ADDR=${redis_addr}
+RABBITMQ_URL=${rabbitmq_addr}
+ELASTICSEARCH_URL=${es_addr}
+EOF
+
+docker run -d --name gateway \
+  --restart unless-stopped \
+  --network host \
+  --env-file /opt/eshop/.env \
+  ${image_ref}
+
+# Tunnel: routes your public hostname -> 127.0.0.1:${service_port} on this box.
+docker run -d --name cloudflared \
+  --restart unless-stopped \
+  --network host \
+  --env-file /opt/eshop/.env \
+  cloudflare/cloudflared:latest tunnel --no-autoupdate run

@@ -15,13 +15,12 @@ Service entry, Postgres + RabbitMQ clients, chi router, health endpoints, migrat
 1. Scaffold `services/inventory/`.
 2. `cmd/main.go`:
    - Postgres pool, RabbitMQ publisher (consumer for `order.created` event added in prompt 37).
-3. `fly.toml` scale-to-zero.
+3. Deploy: image to GHCR, run on the `inventory` box (`10.0.1.15`) via cloud-init. No `fly.toml`.
 4. Add to `go.work`.
 
 ## Files to Create / Modify
 - `services/inventory/cmd/main.go`
 - `services/inventory/Dockerfile`
-- `services/inventory/fly.toml`
 - `services/inventory/go.mod`
 - `services/inventory/internal/{handler,service,repository,model}/.gitkeep`
 - `services/inventory/migrations/.gitkeep`

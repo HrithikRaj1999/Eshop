@@ -10,31 +10,33 @@ User wants to learn deep multi-tier microservice orchestration (Amazon/Flipkart-
 4. **No audit log design** — user asked "what changed and who changed" explicitly; old plan ignored.
 5. **No observability** — production-grade requires logs/metrics/traces; missing.
 
-This plan locks a fixed tool stack (no swaps mid-dev), centred on always-on containers + Supabase RBAC + RabbitMQ (with management UI) + a dedicated Audit Service driven by events + Grafana Cloud observability. Cost target: **flat $5/month** on Fly.io Hobby plan — every other layer free tier. Predictable, no surprise bills, all 9 services always-on (no cold-start risk on Razorpay webhook).
+This plan locks a fixed tool stack (no swaps mid-dev), centred on always-on containers + Supabase RBAC + RabbitMQ (with management UI) + a dedicated Audit Service driven by events + Grafana Cloud observability. Deploy model: a **10-box ephemeral multi-host fleet on Hetzner Cloud, provisioned by Terraform** (one VPS per service), so the build doubles as hands-on practice in multi-host deploy, private networking, and IaC. Cost target: **~$2–3/month ephemeral** — Hetzner bills hourly, the fleet is `make up`/`make down` per session, every other layer free tier. This is a learning deployment (one instance per service), **not HA**.
 
 ---
 
 ## Locked Stack (Final — No Changes Allowed)
 
 ### Compute & Hosting
-| Layer | Tool | Free Tier | Reason |
+| Layer | Tool | Cost | Reason |
 |---|---|---|---|
-| Container runtime | **Fly.io Hobby ($5/mo flat)** | Unlimited always-on shared-1x-256MB machines | All 9 services always-on. No cold starts. Real Docker. flyctl logs visible. Single predictable bill. |
-| Frontend hosting | **Cloudflare Pages** | Unlimited | Edge cached SPA |
-| CDN + DNS + DDoS edge | **Cloudflare** | Unlimited | Auto DDoS scrubbing, WAF, rate-limit |
-| Image storage | **Cloudflare R2** | 10GB free, zero egress | S3-compatible, no bandwidth bill |
+| Container hosts | **Hetzner Cloud — 10× VPS** (9× `cax11` 4GB ARM + 1× `cax21` 8GB for search) | **~$0.06/hr (~$2–3/mo ephemeral)** | One VPS per service on a private network. Hourly billing; `terraform destroy` after each session. Multi-host = the learning goal. |
+| Provisioning (IaC) | **Terraform** (`hetznercloud/hcloud`) | Free | Declarative fleet via `for_each` over a service map; `apply`/`destroy` = up/down. |
+| Ingress / TLS | **Cloudflare Tunnel** (`cloudflared` on gateway box) | Free | Outbound tunnel, no public ports; TLS at Cloudflare edge (replaces Caddy). |
+| Frontend hosting | **Cloudflare Pages** | Free | Edge cached React SPA |
+| CDN + DNS + DDoS edge | **Cloudflare** | Free | Auto DDoS scrubbing, WAF, edge rate-limiting |
+| Image storage | **Cloudflare R2** | 10GB free, zero egress | S3-compatible image hosting |
 
 ### Data & State
-| Layer | Tool | Free Tier | Reason |
+| Layer | Tool | Cost | Reason |
 |---|---|---|---|
-| Primary DB + Auth + RLS + Realtime | **Supabase** | 500MB Postgres, 50K MAU, 2GB egress | True RBAC via Row-Level Security; built-in JWT auth + OAuth; Realtime CDC |
-| Cache + cart + per-user rate-limit + session | **Upstash Redis** | 10K cmds/day free → ~$0.20/mo pay-as-you-go | Per-user rate-limit + cart only (IP rate-limit moved to Cloudflare edge to preserve quota). Single region (Mumbai). |
-| Search engine | **Self-hosted Elasticsearch on Fly.io** | $0 (10th Fly machine, ~512MB) | Elastic Cloud killed always-free tier in 2024 (now 14-day trial). Self-host ES + Kibana container on Fly. |
+| Primary DB + Auth + RLS + Realtime | **Supabase** | Free Tier | Postgres instance with strict per-service role isolation. Access controlled via schema permissions and routed through Supabase transaction pooler. |
+| Cache + cart + rate-limit | **Redis (on `msgcache` box)** | Free | Container on the dedicated msgcache VPS, reached over the private network. No Upstash command caps. |
+| Search engine | **Elasticsearch (ES 8.x, on `search` box)** | Free | `ES_JAVA_OPTS="-Xms1g -Xmx1g"` (1GB heap) on the larger `cax21` 8GB box. |
 
 ### Messaging
-| Layer | Tool | Free Tier | Reason |
+| Layer | Tool | Cost | Reason |
 |---|---|---|---|
-| Message broker | **CloudAMQP (RabbitMQ)** | 1M msgs/month, 100 queues, management UI | UI shows exchanges/queues/rates live — user can *feel* messaging |
+| Message broker | **RabbitMQ (on `msgcache` box)** | Free | Container on the dedicated msgcache VPS. Includes Management UI. Avoids CloudAMQP message caps. |
 
 ### External Services
 | Layer | Tool | Cost | Reason |
@@ -82,12 +84,13 @@ This plan locks a fixed tool stack (no swaps mid-dev), centred on always-on cont
 ### Tooling
 | Concern | Tool |
 |---|---|
-| Containerisation | Docker (multi-stage Alpine builds) |
-| Orchestration config | `fly.toml` per service |
-| IaC for managed services | Pulumi (TypeScript) for Cloudflare/Supabase/Upstash |
-| CI/CD | GitHub Actions (free for public repos) |
-| Secrets | `flyctl secrets set` (per service) |
-| Local dev | Docker Compose (Postgres + Redis + RabbitMQ + Elasticsearch + Kibana + Mailhog) |
+| Containerisation | Docker (multi-stage Alpine builds); images to GHCR |
+| Fleet provisioning (IaC) | **Terraform** (`hetznercloud/hcloud`) — `infra/terraform/`, 10 boxes via `for_each` |
+| Per-box bootstrap | cloud-init scripts (`infra/terraform/cloud-init/*.sh.tftpl`) install Docker + run the box's container(s) |
+| Ingress | Cloudflare Tunnel (`cloudflared`) |
+| CI/CD | GitHub Actions — build + push images on `main`; deploy = recreate/refresh fleet |
+| Secrets | per-box `/opt/eshop/.env` delivered out-of-band; `TF_VAR_hcloud_token` via env |
+| Local Dev | Docker Compose (`infra/docker-compose.yml`) — all services + Redis, RabbitMQ, ES, Kibana, Mailhog on one machine |
 
 ---
 
@@ -101,23 +104,26 @@ graph TB
         R2["R2 — Images"]
     end
 
-    subgraph Fly["Fly.io Hobby ($5/mo flat — all always-on)"]
-        GW["Gateway Service<br/>(always-on)<br/>Auth + per-user rate-limit + Route + CORS"]
-        IDP["Identity Service<br/>(always-on)"]
-        CAT["Catalog Service<br/>(always-on)"]
-        CART["Cart Service<br/>(always-on)"]
-        ORD["Order Service<br/>(always-on)"]
-        INV["Inventory Service<br/>(always-on)"]
-        POST["Post-Purchase Service<br/>(always-on)"]
-        NOTIF["Notification Consumer<br/>(always-on)"]
-        AUDIT["Audit Service<br/>(always-on)"]
-        ES["Elasticsearch + Kibana<br/>(self-hosted, always-on)"]
+    subgraph Fleet["Hetzner Fleet — 10 ephemeral VPS, private net 10.0.1.0/24, Terraform"]
+        TUN["cloudflared Tunnel<br/>(outbound, on gateway box)"]
+        GW["gateway .10<br/>Gateway Service"]
+        IDP["identity .11"]
+        CAT["catalog .12"]
+        CART["cart .13"]
+        ORD["order .14"]
+        INV["inventory .15"]
+        POST["postpurchase .16"]
+        NOTIF["workers .17<br/>Notification Consumer"]
+        AUDIT["workers .17<br/>Audit Service"]
+
+        REDIS[("msgcache .18<br/>Redis")]
+        RMQ[("msgcache .18<br/>RabbitMQ + Mgmt UI")]
+        ES[("search .19<br/>Elasticsearch")]
+        KIB["search .19<br/>Kibana"]
     end
 
     subgraph Managed["Managed Free Tiers"]
         SUPA[("Supabase<br/>Postgres + Auth + RLS")]
-        REDIS[("Upstash Redis<br/>per-user limits + cart")]
-        RMQ[("CloudAMQP<br/>RabbitMQ + Mgmt UI")]
     end
 
     subgraph Obs["Observability"]
@@ -125,18 +131,20 @@ graph TB
     end
 
     CF --> CP
-    CF -->|api.domain.com| GW
-    GW --> IDP & CAT & CART & ORD & INV & POST
+    CF -->|tunnel| TUN
+    TUN --> GW
+    GW -->|private net| IDP & CAT & CART & ORD & INV & POST
     IDP & CAT & ORD & POST -->|publish events| RMQ
     RMQ -->|consume| NOTIF
     RMQ -->|consume audit.*| AUDIT
-    IDP & CAT & ORD & INV & POST --> SUPA
+    IDP & CAT & ORD & INV & POST -->|Supabase pooler (6543)| SUPA
     AUDIT --> SUPA
     AUDIT --> ES
     CART --> REDIS
     GW --> REDIS
     CAT --> ES
     CAT --> R2
+    ES --> KIB
     GW & IDP & CAT & CART & ORD & INV & POST & NOTIF & AUDIT -.OTLP.-> GRAF
 ```
 
@@ -161,7 +169,7 @@ Single ingress. Verifies Supabase JWT, enforces per-user rate limits in Redis (p
 
 **Middleware chain**: `RequestID → Logger → Tracer → CORS → JWT-verify → RBAC → Per-user rate-limit (100/min) → Proxy`
 
-**Per-IP rate-limit**: enforced at **Cloudflare edge** (10K free rules/day) — runs before requests reach Fly. Preserves Upstash quota.
+**Per-IP rate-limit**: enforced at **Cloudflare edge** (10K free rules/day) — runs before requests reach the VPS. Preserves local CPU quota.
 **Per-user rate-limit (Gateway)**: Redis sliding window (`INCR` + `EXPIRE` on `rl:user:{id}:{minute}`) — only authenticated requests, much lower volume.
 
 ### 2. Identity Service (always-on)
@@ -196,7 +204,7 @@ Products, categories, search. Listings live immediately; admin moderates after.
 **DB**: Supabase `catalog` schema — `products`, `categories`, `product_categories`.
 **RLS**: merchants edit own products only (`auth.uid() = merchant_id`).
 **Search**: Self-hosted Elasticsearch index `products-v1` — sync on write (dual-write pattern with retry queue for failures).
-**Cache**: Upstash Redis `prod:{id}` 5min TTL.
+**Cache**: Local Redis `prod:{id}` 5min TTL.
 
 ### 4. Cart Service (always-on)
 
@@ -210,7 +218,7 @@ Redis-only. No SQL.
 | `/cart/items/:productId` | DELETE | Buyer | HDEL |
 | `/cart` | DELETE | Buyer | DEL key |
 
-**Storage**: Upstash Redis hash `cart:{userId}`, TTL 7 days, reset on each write.
+**Storage**: Local Redis hash `cart:{userId}`, TTL 7 days, reset on each write.
 
 ### 5. Order Service (always-on)
 
@@ -355,7 +363,7 @@ Plus `audit.{service}.{entity}.{action}` published by every service for every mu
 
 1. **Cloudflare edge** — automatic L3/L4 DDoS scrubbing (free, always-on).
 2. **Cloudflare WAF** — free managed rules (OWASP top 10 patterns).
-3. **Cloudflare Rate Limiting (per-IP)** — 10K free rules/day at edge; `/api/*` capped at 1000/min/IP. Primary IP defence (replaces Redis IP limiting to preserve Upstash quota).
+3. **Cloudflare Rate Limiting (per-IP)** — 10K free rules/day at edge; `/api/*` capped at 1000/min/IP. Primary IP defence — absorbs volumetric abuse at the edge before it reaches the VPS, sparing local CPU.
 4. **Gateway per-user sliding window** — Redis `rl:user:{id}:{min}` capped at 100/min/user; authenticated requests only.
 5. **Supabase RLS** — final defence: even if auth bypassed, RLS prevents cross-tenant data access.
 6. **Razorpay webhook HMAC verify** — `X-Razorpay-Signature` checked before any side effect.
@@ -367,9 +375,10 @@ Plus `audit.{service}.{entity}.{action}` published by every service for every mu
 ```
 Eshop/
 ├── infra/
-│   ├── pulumi/                       # Cloudflare, Supabase, Upstash IaC (TS)
-│   ├── fly/                          # fly.toml per service
-│   └── docker-compose.yml            # Local dev (PG + Redis + RabbitMQ + ES + Kibana + Mailhog)
+│   ├── terraform/                    # Hetzner fleet IaC: 10 VPS via for_each, private net, cloud-init, Makefile up/down
+│   ├── grafana/                      # Dashboards + alert configs
+│   └── docker-compose.yml            # Local dev: all services on one machine
+├── doc/architechture.md              # Full architecture + cost model + diagrams
 ├── pkg/                              # Shared Go libs
 │   ├── auth/                         # Supabase JWT verify
 │   ├── chi/                          # Common middleware (logger, tracer, recover)
@@ -404,8 +413,7 @@ Eshop/
 │       │   ├── repository/           # Postgres + ES writers
 │       │   └── model/
 │       ├── migrations/               # golang-migrate SQL
-│       ├── Dockerfile
-│       └── fly.toml
+│       └── Dockerfile
 ├── frontend/
 │   ├── src/
 │   │   ├── pages/{buyer,merchant,admin}/
@@ -415,7 +423,7 @@ Eshop/
 │   └── vite.config.ts
 ├── .github/workflows/
 │   ├── ci.yml                        # Lint + test on PR
-│   └── deploy.yml                    # flyctl deploy on main
+│   └── deploy.yml                    # build + push images, refresh fleet on main
 ├── Makefile
 └── README.md
 ```
@@ -425,9 +433,9 @@ Eshop/
 ## Build Phases
 
 ### Phase 0: Setup (Day 1)
-- Provision Supabase project, Upstash Redis, self-hosted Elasticsearch on Fly, CloudAMQP, Cloudflare R2, Resend, Grafana Cloud, Fly.io
-- Create Pulumi stack for managed-service config (rotatable secrets, DNS, R2 bucket policy)
-- Local `docker-compose up` boots PG/Redis/RabbitMQ/ES/Kibana/Mailhog for offline dev
+- Provision Supabase project, Hetzner Cloud account + API token, Cloudflare R2 + Tunnel, Resend, Grafana Cloud
+- Write Terraform fleet in `infra/terraform/` (10 boxes, private net, cloud-init); `make plan` clean
+- Setup local Docker Compose (`infra/docker-compose.yml`: Redis, RabbitMQ, ES, Kibana, Mailhog)
 - Set up shared `pkg/` Go module
 
 ### Phase 1: Gateway + Identity
@@ -436,7 +444,7 @@ Eshop/
 - Rate-limiting middleware
 - Audit emit helper wired
 - Health/readiness/metrics endpoints
-- Deploy to Fly.io, verify `/healthz` from Cloudflare
+- `make up` to provision the fleet; verify `/healthz` through the Cloudflare Tunnel
 
 ### Phase 2: Catalog
 - Supabase schema + RLS policies
@@ -487,19 +495,19 @@ Eshop/
 
 | Layer | Service | Cost | Notes |
 |---|---|---|---|
-| Compute | Fly.io Hobby | **$5/mo** | All 9 services always-on + 10th ES machine. No cold starts. |
-| DB + Auth + RLS + Realtime | Supabase | $0 | 500MB plenty for learning |
-| Cache + cart + rate-limit | Upstash Redis | $0 → ~$0.20 | Pay-as-you-go if >10K/day |
-| Message broker | CloudAMQP Little Lemur | $0 | 1M msgs/mo, management UI |
-| Search | Self-hosted Elasticsearch on Fly | $0 | 10th Fly machine, ~512MB RAM |
-| Storage | Cloudflare R2 | $0 | 10GB free, no egress fee |
-| Payments | Razorpay | $0 test, 2% live | INR-native |
-| Email | Resend | $0 | 3K/mo free |
-| Logs/metrics/traces | Grafana Cloud | $0 | 50GB/mo free |
-| CDN/DNS/WAF | Cloudflare | $0 | Edge rate-limit primary |
-| Frontend | Cloudflare Pages | $0 | |
+| Compute | Hetzner 10× VPS (9× cax11 + 1× cax21) | **~$0.06/hr** | One box per service. Ephemeral — destroy after each session. ~$0.25/4hr session, ~$2.50/mo at ~10 sessions; **~$40/mo if left on 24/7**. |
+| DB + Auth + RLS + Realtime | Supabase | $0 | 500MB Postgres; external, survives `destroy`. |
+| Cache + cart + rate-limit | Redis (msgcache box) | $0 | Container on the dedicated msgcache VPS. |
+| Message broker | RabbitMQ (msgcache box) | $0 | Container on msgcache VPS. Includes Management UI. |
+| Search | Elasticsearch 8.x + Kibana (search box) | $0 | On the cax21 8GB box. 1GB JVM heap. |
+| Storage | Cloudflare R2 | $0 | 10GB free tier, no egress fee. |
+| Payments | Razorpay | $0 test, 2% live | INR-native. |
+| Email | Resend | $0 | 3K/mo free. |
+| Logs/metrics/traces | Grafana Cloud | $0 | 50GB/mo free. |
+| CDN/DNS/WAF | Cloudflare | $0 | Edge rate-limiting and DDoS protection. |
+| Frontend | Cloudflare Pages | $0 | Static React SPA hosting. |
 
-**Total: $5/mo flat. Predictable. No surprise bills. No cold-start fear. No free-tier whiplash.**
+**Total: ~$2–3/mo if you `make down` after each session.** Hetzner bills hourly while a box exists (powered-off still bills — only `terraform destroy` stops it). The cost-control is the destroy habit, not the architecture. Set a Hetzner spend alert as a backstop. Left running 24/7 = ~$40/mo.
 
 ---
 
@@ -511,7 +519,8 @@ Eshop/
 - `services/order/internal/repository/outbox.go` — transactional outbox
 - `services/audit/internal/consumer/handler.go` — `audit.#` binding processor
 - `services/catalog/internal/search/sync.go` — ES dual-write with retry
-- `infra/pulumi/index.ts` — managed-service IaC
+- `infra/terraform/{servers,network,variables}.tf` — 10-box fleet IaC (`for_each` over the `services` map)
+- `infra/terraform/cloud-init/*.sh.tftpl` — per-box bootstrap (Docker install + run the box's containers)
 - `frontend/src/pages/admin/Audit.tsx` — live audit timeline via Supabase Realtime
 
 ---
@@ -528,8 +537,8 @@ Eshop/
 1. Register buyer + merchant + admin via Supabase Auth UI
 2. Merchant lists product → see indexed in Kibana (`GET products-v1/_search`)
 3. Buyer searches → finds product (verify Elastic query in trace via Grafana Tempo)
-4. Buyer adds to cart → checks Redis: `HGETALL cart:{userId}` in Upstash console
-5. Buyer checks out → Razorpay test card → webhook → order.created in RabbitMQ Mgmt UI exchanges view
+4. Buyer adds to cart → checks Redis: `HGETALL cart:{userId}` in local Redis console
+5. Buyer checks out → Razorpay test card → webhook → order.created in local RabbitMQ Mgmt UI exchanges view
 6. Notification consumer fires → check Mailhog (local) or Resend dashboard (prod)
 7. **Audit verification**: open Kibana audit dashboard → see every mutation timestamped with actor → confirms "who changed what"
 8. Merchant adds tracking → buyer sees → audit logs the change
@@ -539,11 +548,11 @@ Eshop/
 12. **Trace verification**: open Grafana Tempo → see single request flow from gateway → order → inventory → RabbitMQ → notification → email
 
 ### Visualisations to demonstrate learning
-- **RabbitMQ Mgmt UI** (`https://*.cloudamqp.com`): live exchange/queue rates during checkout
-- **Kibana** (self-hosted on Fly, `https://kibana.yourdomain.com`): product index inspection + audit search
+- **RabbitMQ Mgmt UI** (`http://rabbitmq.yourdomain.com`): live exchange/queue rates during checkout
+- **Kibana** (on the `search` box, reached via SSH tunnel to its private IP — never public): product index inspection + audit search
 - **Grafana Cloud**: per-service request rate, error rate, p99 latency
 - **Supabase Studio**: SQL editor for RLS testing + Realtime audit feed
-- **Upstash Console**: live Redis key inspection for cart + rate-limit counters
+- **Local Redis Tools**: live Redis key inspection for cart + rate-limit counters
 
 ---
 
@@ -551,8 +560,70 @@ Eshop/
 
 | Risk | Mitigation |
 |---|---|
-| Free tier limits hit on RabbitMQ (1M msgs) | Audit events are high-volume; sample non-critical reads. Upgrade CloudAMQP to $19/month at scale. |
+| Forgot `make down` → runaway bill | Hetzner spend alert as backstop; end-of-session ritual is `make down` + confirm zero servers in console. |
+| State lost on `destroy` | By design: Postgres is external (Supabase, survives); ES index rebuilds from Postgres on boot; Redis/RabbitMQ are transient. |
+| Single box dies (not HA) | Accepted for a learning stack — recreate via `make up`. Real HA = K8s track, out of scope. |
+| Per-box resource exhaustion | Each service has its own box; bump that one box's `server_type` in the `services` map if it gets tight. |
 | Supabase 500MB DB filled | Move old audit rows to S3 cold storage after 90 days |
 | Razorpay test mode → live | Plan: switch keys after initial KYC; refunds need INR balance |
-| Self-hosted ES disk limit | Rotate indices monthly (`products-v1`, `products-v2`); delete old. Monitor disk on Fly machine. |
-| RLS bypass on service-role key | Service-role key only in backend env; never in frontend |
+| Self-hosted ES disk limit | Rotate indices monthly (`products-v1`, `products-v2`); delete old. Monitor disk on the `search` box. |
+| Over-broad DB credential | Drop the single Supabase `service_role` superkey for backend paths; each service uses a schema-scoped `BYPASSRLS` role (see Database Role Isolation Detail). Frontend path stays RLS-enforced. |
+| ES + Kibana RAM on the search box | ES (1GB heap, ~1.5–2GB RSS) + Kibana (~0.5GB) on the `cax21` 8GB box → comfortable. App boxes run one ~50MB Go service each on 4GB → trivial headroom. Alert on per-box memory > 85%. |
+
+---
+
+## Database Role Isolation Detail
+
+Rather than utilizing a broad, administrative API key or a single superuser credential for all services, each Go microservice connects to the database via its own restricted role.
+
+### Role Model (resolves RLS interaction)
+
+Two distinct access paths, never conflated:
+
+- **Frontend path (anon / authenticated):** Supabase SDK from the browser, carrying the user JWT. RLS policies using `auth.uid()` apply and are the security boundary. This is what §7 (RLS-per-table) protects.
+- **Backend service path (per-service roles):** Each Go service connects as its own restricted Postgres role. These roles are granted `BYPASSRLS` **and** scoped to a single schema. RLS does not gate them; authorization on service paths is enforced in the application RBAC middleware (Gateway JWT + role check). Schema-scoped grants give isolation — a compromised `catalog_service_role` cannot touch the `orders` schema.
+
+This replaces the single Supabase `service_role` superkey (which has `BYPASSRLS` over *all* schemas) with least-privilege per-service roles. RLS still fully protects the frontend path; service authz lives in app code, as it already did.
+
+### Postgres Setup Script (Migrations)
+
+Roles are created with **no inline password**. Passwords are set out-of-band after creation (psql `\password`, `ALTER ROLE ... PASSWORD` injected from a CI secret, or the Supabase dashboard) so no credential is ever committed (see §10 of AGENTS.md).
+
+```sql
+-- Create least-privilege login roles (passwords set out-of-band, never in committed SQL)
+CREATE ROLE catalog_service_role      WITH LOGIN BYPASSRLS;
+CREATE ROLE order_service_role        WITH LOGIN BYPASSRLS;
+CREATE ROLE inventory_service_role    WITH LOGIN BYPASSRLS;
+CREATE ROLE postpurchase_service_role WITH LOGIN BYPASSRLS;
+CREATE ROLE identity_service_role     WITH LOGIN BYPASSRLS;
+CREATE ROLE audit_service_role        WITH LOGIN BYPASSRLS;
+
+-- Catalog service privileges (schema-scoped isolation)
+GRANT USAGE ON SCHEMA catalog TO catalog_service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA catalog TO catalog_service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA catalog TO catalog_service_role;
+
+-- Order service privileges
+GRANT USAGE ON SCHEMA orders TO order_service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA orders TO order_service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA orders TO order_service_role;
+
+-- Inventory service privileges
+GRANT USAGE ON SCHEMA inventory TO inventory_service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA inventory TO inventory_service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA inventory TO inventory_service_role;
+
+-- Repeat for identity, postpurchase, and audit services...
+```
+
+Set passwords in a separate, uncommitted bootstrap step that reads from secrets:
+```sql
+-- psql -v catalog_pw="$CATALOG_DB_PW" -f set_role_passwords.sql   (file gitignored)
+ALTER ROLE catalog_service_role PASSWORD :'catalog_pw';
+```
+
+### Connection Routing
+- Connection strings point to the **Supabase Transaction Pooler (Supavisor, port 6543)** for pooling. **Verify the pooler username convention before committing** — Supavisor expects `<role>.<project_ref>` as the username (e.g. `catalog_service_role.abcdefgh`), not a bare role name. Confirm custom login roles route through the pooler in your Supabase project; if they do not, use direct Postgres (5432) for service paths:
+  `postgres://catalog_service_role.<project_ref>:<pw>@aws-0-<region>.pooler.supabase.com:6543/postgres?sslmode=require`
+- These roles carry `BYPASSRLS`, so RLS does not apply on service paths **by design**. Cross-schema isolation comes from the schema-scoped `GRANT`s above, not from RLS. The frontend (anon/authenticated) path remains RLS-enforced.
+

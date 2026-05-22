@@ -17,13 +17,12 @@ Service entry, Postgres + Elasticsearch + RabbitMQ consumer + minimal HTTP API f
    - PG pool, ES client, RMQ consumer.
    - Subscribe to topic exchange `audit.events` with binding `#` (all keys).
    - Mount HTTP for admin search endpoints + health.
-3. `fly.toml` always-on.
+3. Deploy: image to GHCR, run on the `workers` box (`10.0.1.17`) via cloud-init alongside Notification. Always-on daemon. No `fly.toml`.
 4. Add to `go.work`.
 
 ## Files to Create / Modify
 - `services/audit/cmd/main.go`
 - `services/audit/Dockerfile`
-- `services/audit/fly.toml`
 - `services/audit/go.mod`
 - `services/audit/internal/{handler,service,repository,consumer,model}/.gitkeep`
 - `services/audit/migrations/.gitkeep`
